@@ -305,40 +305,50 @@ function render() {
   const dayOTHours = Math.max(0, dayTotal - 8);
   document.getElementById('dayTotal').textContent = `Today: ${dayTotal.toFixed(2)} hrs`;
   document.getElementById('dayOT').textContent = dayOTHours > 0 
-    ? `Over 8 hrs today: ${dayOTHours.toFixed(2)} hrs (listed as OT)` 
+    ? `Over 8 hrs today: ${dayOTHours.toFixed(2)} hrs` 
     : '';
 
   // Period totals and OT logic (exclude Lunch from work hours)
   const workPeriod = periodEntries.filter(e => e.type !== 'Lunch');
   const periodTotal = workPeriod.reduce((s, e) => s + e.hours, 0);
   
-  // Calculate daily OT list for the period (work hours only)
+  // Split into two weeks (Thu-Wed each)
+  const mid = new Date(start);
+  mid.setDate(start.getDate() + 7);
+  const week1Entries = workPeriod.filter(e => {
+    const d = new Date(e.date + 'T00:00:00');
+    return d < mid;
+  });
+  const week2Entries = workPeriod.filter(e => {
+    const d = new Date(e.date + 'T00:00:00');
+    return d >= mid;
+  });
+
+  const week1Hours = week1Entries.reduce((s, e) => s + e.hours, 0);
+  const week2Hours = week2Entries.reduce((s, e) => s + e.hours, 0);
+  const week1OT = Math.max(0, week1Hours - 40);
+  const week2OT = Math.max(0, week2Hours - 40);
+  const payableOT = week1OT + week2OT;
+  const regularHours = periodTotal - payableOT;
+
+  // Still calculate daily OT for informational display only
   const byDate = {};
   workPeriod.forEach(e => {
     byDate[e.date] = (byDate[e.date] || 0) + e.hours;
   });
-  let dailyOTList = [];
   let totalDailyOT = 0;
   Object.keys(byDate).forEach(date => {
     const hrs = byDate[date];
-    if (hrs > 8) {
-      const ot = hrs - 8;
-      dailyOTList.push({ date, ot });
-      totalDailyOT += ot;
-    }
+    if (hrs > 8) totalDailyOT += (hrs - 8);
   });
-
-  // Actual payable OT only after 40 hours
-  const payableOT = periodTotal > 40 ? Math.min(periodTotal - 40, totalDailyOT) : 0;
-  const regularHours = periodTotal - payableOT;
 
   document.getElementById('periodTotal').textContent = 
     `Pay period total: ${periodTotal.toFixed(2)} hrs (Regular: ${regularHours.toFixed(2)})`;
   document.getElementById('periodOT').textContent = 
-    periodTotal > 40 
-      ? `Overtime (after 40 hrs): ${payableOT.toFixed(2)} hrs` 
+    payableOT > 0 
+      ? `Overtime: ${payableOT.toFixed(2)} hrs (Week 1: ${week1OT.toFixed(2)}, Week 2: ${week2OT.toFixed(2)})` 
       : totalDailyOT > 0 
-        ? `Daily OT listed: ${totalDailyOT.toFixed(2)} hrs (not payable until 40 hrs reached)` 
+        ? `Daily over 8 hrs listed: ${totalDailyOT.toFixed(2)} hrs (OT only counts after 40 hrs in the week)` 
         : '';
 
   // Today's list
@@ -379,7 +389,7 @@ function render() {
       const dayOT = Math.max(0, dayHrs - 8);
       return `
         <div style="margin-bottom:1rem;border-bottom:1px solid #334155;padding-bottom:0.5rem;">
-          <strong>${date}</strong> — ${dayHrs.toFixed(2)} hrs${dayOT > 0 ? ` <span style="color:#fbbf24">(+${dayOT.toFixed(2)} OT)</span>` : ''}
+          <strong>${date}</strong> — ${dayHrs.toFixed(2)} hrs${dayOT > 0 ? ` <span style="color:#fbbf24">(+${dayOT.toFixed(2)} over 8)</span>` : ''}
           <table style="margin-top:0.3rem;">
             <tr><th>Type</th><th>Time</th><th>Hrs</th><th>Description</th><th></th></tr>
             ${dayEntries.map(e => `
@@ -431,44 +441,43 @@ async function submitTimesheet() {
   });
   if (periodEntries.length === 0) return alert('No entries in this pay period to submit.');
 
-  const total = periodEntries.reduce((s, e) => s + e.hours, 0);
+  const workPeriod = periodEntries.filter(e => e.type !== 'Lunch');
+  const total = workPeriod.reduce((s, e) => s + e.hours, 0);
 
-  // Split into two weeks
+  // Split into two weeks (Thu-Wed each)
   const mid = new Date(start);
   mid.setDate(start.getDate() + 7);
-  const week1 = periodEntries.filter(e => new Date(e.date + 'T00:00:00') < mid);
-  const week2 = periodEntries.filter(e => new Date(e.date + 'T00:00:00') >= mid);
+  const week1 = workPeriod.filter(e => new Date(e.date + 'T00:00:00') < mid);
+  const week2 = workPeriod.filter(e => new Date(e.date + 'T00:00:00') >= mid);
 
-  const formatWeek = (entries, label) => {
-    if (entries.length === 0) return `${label}\n(No entries)\n`;
-    let text = `${label}\n`;
-    text += `Date | Type | Start | Stop | Hours | Description\n`;
-    text += `------------------------------------------------\n`;
-    entries.forEach(e => {
-      text += `${e.date} | ${e.type} | ${e.start || '-'} | ${e.stop || '-'} | ${e.hours.toFixed(2)} | ${e.notes || ''}\n`;
-    });
-    const weekTotal = entries.filter(e => e.type !== 'Lunch').reduce((s, e) => s + e.hours, 0);
-    text += `Week total: ${weekTotal.toFixed(2)} hrs\n\n`;
-    return text;
+  const week1Hours = week1.reduce((s, e) => s + e.hours, 0);
+  const week2Hours = week2.reduce((s, e) => s + e.hours, 0);
+  const week1OT = Math.max(0, week1Hours - 40);
+  const week2OT = Math.max(0, week2Hours - 40);
+  const payableOT = week1OT + week2OT;
+
+  const formatWeekShort = (label, weekHours, weekOT) => {
+    return `${label}: ${weekHours.toFixed(2)} hrs (OT: ${weekOT.toFixed(2)})\n`;
   };
 
-  const week1Label = `Week 1: ${start.toLocaleDateString()} – ${new Date(mid.getTime() - 86400000).toLocaleDateString()}`;
-  const week2Label = `Week 2: ${mid.toLocaleDateString()} – ${end.toLocaleDateString()}`;
+  const week1Label = `Week 1 (${start.toLocaleDateString()} – ${new Date(mid.getTime() - 86400000).toLocaleDateString()})`;
+  const week2Label = `Week 2 (${mid.toLocaleDateString()} – ${end.toLocaleDateString()})`;
 
   let bodyText = `Employee: ${employeeName}\n`;
   bodyText += `Pay period: ${start.toLocaleDateString()} – ${end.toLocaleDateString()}\n`;
-  bodyText += `Total hours: ${total.toFixed(2)}\n\n`;
-  bodyText += formatWeek(week1, week1Label);
-  bodyText += formatWeek(week2, week2Label);
+  bodyText += `Total: ${total.toFixed(2)} hrs | Regular: ${(total - payableOT).toFixed(2)} | OT: ${payableOT.toFixed(2)}\n\n`;
+  bodyText += formatWeekShort(week1Label, week1Hours, week1OT);
+  bodyText += formatWeekShort(week2Label, week2Hours, week2OT);
+  bodyText += `\nEntries:\n`;
 
-  // OT summary
-  const byDate = {};
-  periodEntries.forEach(e => { byDate[e.date] = (byDate[e.date] || 0) + e.hours; });
-  let totalDailyOT = 0;
-  Object.values(byDate).forEach(hrs => { if (hrs > 8) totalDailyOT += (hrs - 8); });
-  const payableOT = total > 40 ? Math.min(total - 40, totalDailyOT) : 0;
-  bodyText += `Regular hours: ${(total - payableOT).toFixed(2)}\n`;
-  bodyText += `Overtime (after 40 hrs): ${payableOT.toFixed(2)}\n`;
+  // Compact one-line-per-entry list (all entries, including lunch)
+  periodEntries
+    .sort((a, b) => a.date.localeCompare(b.date) || a.type.localeCompare(b.type))
+    .forEach(e => {
+      const time = e.start && e.stop ? ` ${e.start}-${e.stop}` : '';
+      const notes = e.notes ? ` – ${e.notes}` : '';
+      bodyText += `${e.date} ${e.type}${time} ${e.hours.toFixed(2)}${notes}\n`;
+    });
 
   const status = document.getElementById('submitStatus');
   status.textContent = 'Submitting…';
@@ -480,8 +489,10 @@ async function submitTimesheet() {
     total_hours: total.toFixed(2),
     regular_hours: (total - payableOT).toFixed(2),
     overtime_hours: payableOT.toFixed(2),
-    week1_summary: formatWeek(week1, week1Label),
-    week2_summary: formatWeek(week2, week2Label),
+    week1_ot: week1OT.toFixed(2),
+    week2_ot: week2OT.toFixed(2),
+    week1_summary: formatWeekShort(week1Label, week1Hours, week1OT),
+    week2_summary: formatWeekShort(week2Label, week2Hours, week2OT),
     entries: periodEntries.map(e => ({
       date: e.date,
       type: e.type,
