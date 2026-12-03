@@ -470,11 +470,11 @@ async function submitTimesheet() {
   bodyText += formatWeekShort(week2Label, week2Hours, week2OT);
   bodyText += `\nEntries:\n`;
 
-  // Compact one-line-per-entry list (all entries, including lunch)
+  // Compact one-line-per-entry (tight format)
   periodEntries
     .sort((a, b) => a.date.localeCompare(b.date) || a.type.localeCompare(b.type))
     .forEach(e => {
-      const time = e.start && e.stop ? ` ${e.start}-${e.stop}` : '';
+      const time = (e.start && e.stop) ? ` ${e.start}-${e.stop}` : '';
       const notes = e.notes ? ` – ${e.notes}` : '';
       bodyText += `${e.date} ${e.type}${time} ${e.hours.toFixed(2)}${notes}\n`;
     });
