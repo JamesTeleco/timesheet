@@ -201,9 +201,9 @@ function showApp() {
 }
 
 function getCurrentPayPeriod() {
-  // Force current period: Nov 19 2026 (Thu) – Dec 3 2026 (Thu)
-  // Adjust this anchor date if your cycle changes
-  const end = new Date(2026, 11, 3, 23, 59, 59, 999); // Dec 3 2026
+  // Current period ends today: Dec 2 2026 (Wed) at 11:59 PM
+  // Weeks run Thu–Wed
+  const end = new Date(2026, 11, 2, 23, 59, 59, 999); // Dec 2 2026
   const start = new Date(2026, 10, 19, 0, 0, 0, 0);   // Nov 19 2026
   return { start, end };
 }
@@ -212,7 +212,7 @@ function updatePeriodInfo() {
   const { start, end } = getCurrentPayPeriod();
   const fmt = d => d.toLocaleDateString(undefined, { month:'short', day:'numeric' });
   document.getElementById('periodInfo').textContent =
-    `Pay period: ${fmt(start)} – ${fmt(end)} (ends Wed 11:59 PM)`;
+    `Pay period: ${fmt(start)} – ${fmt(end)} (Thu–Wed, ends 11:59 PM)`;
 }
 
 function setNow(fieldId) {
@@ -424,7 +424,7 @@ function exportCSV() {
   const blob = new Blob([csv], { type: 'text/csv' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `timesheet-${employeeName.replace(/\s+/g,'_')}-${end.toISOString().slice(0,10)}.csv`;
+  a.download = `timesheet-${employeeName.replace(/\s+/g,'_')}-${end.getFullYear()}-${String(end.getMonth()+1).padStart(2,'0')}-${String(end.getDate()).padStart(2,'0')}.csv`;
   a.click();
 }
 
@@ -501,7 +501,7 @@ async function submitTimesheet() {
       hours: e.hours,
       description: e.notes || ''
     })),
-    _subject: `Timesheet – ${employeeName} – Period ending ${end.toISOString().slice(0,10)}`,
+    _subject: `Timesheet – ${employeeName} – Period ending ${end.getFullYear()}-${String(end.getMonth()+1).padStart(2,'0')}-${String(end.getDate()).padStart(2,'0')}`,
     message: bodyText
   };
 
